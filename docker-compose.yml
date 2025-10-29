@@ -1,0 +1,60 @@
+version: '3.8'
+
+services:
+  # --- Temporal Services ---
+  # temporal:
+  #   image: temporalio/server:1.20.0
+  #   ports:
+  #     - "7233:7233"
+  #     - "8233:8233"
+  #   command: ["temporal", "server", "start-dev"]
+  #   healthcheck:
+  #     test: ["CMD", "grpc_health_probe", "-addr=localhost:7233"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
+  #   restart: unless-stopped
+
+  # temporal-admin-tools:
+  #   image: temporalio/admin-tools:1.20.0
+  #   depends_on:
+  #     - temporal
+  #   environment:
+  #     - TEMPORAL_CLI_ADDRESS=temporal:7233
+  #   entrypoint: [ "tctl", "workflow", "list", "--namespace", "default" ]
+
+  # --- Redis Service ---
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes
+    restart: unless-stopped
+
+  # --- Application Services (API Server) ---
+  api-server:
+    build: .
+    image: hotel-orchestrator:latest
+    container_name: hotel-api-server
+    ports:
+      - "3000:3000"
+    environment:
+      - SERVICE_ROLE=server
+      - REDIS_URL=redis://redis:6379
+      - TEMPORAL_GRPC_ENDPOINT=host.docker.internal:7233 
+    depends_on:
+      - redis 
+    command: npm run start:server
+
+  worker:
+    image: hotel-orchestrator:latest 
+    container_name: hotel-temporal-worker
+    restart: unless-stopped
+    environment:
+      - SERVICE_ROLE=worker
+      - REDIS_URL=redis://redis:6379
+      - TEMPORAL_GRPC_ENDPOINT=host.docker.internal:7233
+    depends_on:
+      redis:
+        condition: service_started
+    command: npm run start:worker
